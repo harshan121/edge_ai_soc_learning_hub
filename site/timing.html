@@ -1,0 +1,64 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Embedded Edge AI SoC Learning Hub · 01 · Specify a useful result</title>
+<style>
+body{background:#f6f5ee;color:#153835;font:18px/1.55 system-ui;margin:5vh auto;padding:0 5%;max-width:820px}a,b{color:#006958}header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;font:bold 14px monospace}h1{font-size:clamp(38px,7vw,68px);line-height:1;letter-spacing:-.05em}section{background:#113934;color:white;padding:5%;border-radius:18px}button{background:#c9f49c;color:#153835;border:none;padding:10px;border-radius:6px;cursor:pointer}input,table{width:100%;accent-color:#c9f49c}td,th{text-align:right;border-bottom:1px solid #ffffff44;padding:8px 0}td:first-child,th:first-child{text-align:left}table{font-size:clamp(13px,3vw,17px)}pre{overflow:auto;background:#e6e9de;padding:14px}summary{cursor:pointer;font-weight:bold}svg{width:100%}
+</style>
+<header>Embedded Edge AI SoC Learning Hub / System lab <a href="index.html">Physics</a><a href="course.html">Course index ↗</a></header>
+<h1>Specify a useful result</h1>
+<p>A robot takes a new sensor sample 50 times a second. Can it act on each sample before the next arrives? Write the contract first. Each decision must be correct and arrive within <b>20 ms of sampling</b>. Count every discarded sample separately.</p>
+<h2>01 &nbsp; Budget one frame</h2>
+<p>Divide 1,000 ms by 50 to get the interval. With serial execution, capture takes 4 ms, compute takes 13 ms and actuation takes 2 ms. That leaves just 1 ms for delays. DMA moves data between memory and hardware. Here we model extra time spent waiting for that transfer.</p>
+<section>
+<label for="delay">Extra DMA delay every tenth sample · <strong id="value"></strong></label>
+<input id="delay" type="range" min="0" max="40" value="3">
+<button onclick="setDelay(0)">Ideal</button> <button onclick="setDelay(3)">3 ms lab</button> <button onclick="setDelay(25)">25 ms stress</button>
+<p>FIFO timeline · milliseconds since sample 10</p>
+<svg viewBox="0 0 640 116" id="chart" role="img" aria-label="FIFO processing for samples 10 through 12"></svg>
+<small>Blue capture · Orange DMA wait · Green compute · Pink actuation. Dashed lines mark 20 ms intervals.</small>
+<table><thead><tr><th>100 samples</th><th>Max age</th><th>Late</th><th>Dropped</th></tr></thead><tbody id="results"></tbody></table>
+</section>
+<h2>02 &nbsp; Explain the queue</h2>
+<p>The sensor produces a timestamped sample every 20 ms independently of the worker. One worker handles all stages without interruption. FIFO takes the oldest waiting sample. Latest takes the newest available when the worker becomes free and discards older waiting samples. Both finish the queue after sample 100. A completion exactly at the deadline counts as on time.</p>
+<p><b>Age = queue wait + 19 ms + extra DMA delay.</b> At 3 ms, sample 10 finishes at 22 ms. Sample 11 arrived at 20 ms, waits 2 ms and finishes at 41 ms. Its age is 21 ms. Sample 12 finishes at 60 ms, exactly on time.</p>
+<details><summary>Why are there 19 late decisions and zero drops?</summary><p>Ten delayed samples miss their deadlines. Nine have a successor in this run that also misses. The worker catches up before two samples are waiting together, so both policies select the same sample.</p></details>
+<h2>03 &nbsp; Make a design decision</h2>
+<p>Set the delay to 25 ms. Compare maximum age and dropped samples. Which policy would you choose for steering from a live camera? What if every sample is an increment from a wheel encoder?</p>
+<details><summary>Check your reasoning</summary><p>Latest reduces maximum age from 179 to 44 ms but loses nine samples. A camera controller might tolerate those losses. Dropping encoder increments corrupts accumulated distance unless another stage preserves their sum. Neither policy meets every deadline. Average service time is 19 + 25/10 = 21.5 ms for FIFO, so its backlog grows over sustained operation.</p></details>
+<p>For the original 3 ms case, reducing compute to 11 ms would bring the delayed path to 20 ms. On a 250 MHz RISC-V system that gives compute 2,750,000 cycles. Measure elapsed cycles including stalls and account for DMA waits only once. A maximum from 100 samples cannot prove a worst-case bound.</p>
+<h2>04 &nbsp; Reproduce in Terminal</h2>
+<pre>cd ~/"Embedded Edge AI SoC Learning Hub"
+python3 lab.py
+python3 lab.py 12</pre>
+<p>Find the smallest integer delay that causes a drop in this 100-sample run. Record all three metrics, then mark lesson 01 verified in the <a href="course.html">course index</a>.</p>
+<script>
+const slider=document.querySelector('#delay')
+function setDelay(d){slider.value=d;render()}
+function render(){
+const d=Number(slider.value)
+document.querySelector('#value').textContent=d+' ms'
+let bars='',rows=''
+for(const latest of [false,true]){
+let end=0,late=0,count=0,max=0
+for(let n=1;n<=100;n++){
+let t=Math.max(end,20*(n-1))
+if(latest)n=Math.min(100,1+Math.floor(t/20))
+let extra=n%10===0?d:0
+end=t+19+extra
+let age=end-20*(n-1)
+count++;late+=Number(age>20);max=Math.max(max,age)
+if(!latest&&n>=10&&n<=12){
+let x=40+6*(t-180),y=6+28*(n-10)
+bars+='<text fill="white" x="0" y="'+(y+16)+'">'+n+'</text>'
+for(let [len,color] of [[4,'#80cfff'],[extra,'#ffb567'],[13,'#c9f49c'],[2,'#ff9bb8']]){
+bars+='<rect x="'+x+'" y="'+y+'" width="'+6*len+'" height="20" fill="'+color+'"/>'
+x+=6*len
+}
+}
+}
+rows+='<tr><td>'+(latest?'Latest':'FIFO')+'</td><td>'+max+' ms</td><td>'+late+'</td><td>'+(100-count)+'</td></tr>'
+}
+for(let i=0;i<5;i++)bars+='<g transform="translate('+(40+120*i)+' 0)"><path d="M0 0V88" stroke="white" stroke-dasharray="3 4"/><text fill="white" y="108">'+20*i+'</text></g>'
+document.querySelector('#chart').innerHTML=bars
+document.querySelector('#results').innerHTML=rows
+}
+slider.oninput=render;render()
+</script></html>

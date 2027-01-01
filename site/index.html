@@ -1,64 +1,109 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Embedded Edge AI SoC Learning Hub · 01 · Specify a useful result</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Semiconductor physics | Embedded Edge AI SoC Learning Hub</title>
 <style>
-body{background:#f6f5ee;color:#153835;font:18px/1.55 system-ui;margin:5vh auto;padding:0 5%;max-width:820px}a,b{color:#006958}header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;font:bold 14px monospace}h1{font-size:clamp(38px,7vw,68px);line-height:1;letter-spacing:-.05em}section{background:#113934;color:white;padding:5%;border-radius:18px}button{background:#c9f49c;color:#153835;border:none;padding:10px;border-radius:6px;cursor:pointer}input,table{width:100%;accent-color:#c9f49c}td,th{text-align:right;border-bottom:1px solid #ffffff44;padding:8px 0}td:first-child,th:first-child{text-align:left}table{font-size:clamp(13px,3vw,17px)}pre{overflow:auto;background:#e6e9de;padding:14px}summary{cursor:pointer;font-weight:bold}svg{width:100%}
+*{box-sizing:border-box}body{margin:0;background:#f8f6ef;color:#143833;font:18px/1.6 system-ui}main,nav{max-width:820px;margin:auto;padding:20px}nav,aside,footer{font-size:15px}nav,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}a{color:#006957;text-underline-offset:4px}small,nav strong{font: bold 13px monospace;letter-spacing:.06em}h1,h2,h3{line-height:1.1;letter-spacing:-.035em}h1{font-size:clamp(38px,7vw,65px);margin:14px 0}h2{font-size:clamp(26px,4vw,36px)}section,footer{border-top:1px solid #becdc3;margin-top:38px;padding-top:24px}aside,details{background:#e5eee4;padding:16px;border-radius:12px}summary{cursor:pointer;font-weight:650}article{background:#103934;color:white;border-radius:20px;padding:clamp(14px,4vw,30px);margin:24px 0}article small,output{color:#c4f58a}svg,input{width:100%;accent-color:#c4f58a}input{margin:12px 0 20px}svg{display:block}button{font:inherit;font-size:16px;border:1px solid #95afa3;border-radius:10px;padding:9px 14px;background:white;color:#113934;cursor:pointer;margin:4px}button:hover,button[aria-pressed=true]{background:#caf29d}article p{margin:8px 0}output{font-weight:bold;font-variant-numeric:tabular-nums}fieldset{margin:16px 0;border:1px solid #b5c5b9;border-radius:14px}legend{font-weight:bold}fieldset p{font-size:16px;margin:6px}footer{padding-bottom:50px}sub,sup{line-height:0}
 </style>
-<header>Embedded Edge AI SoC Learning Hub / 01 <a href="course.html">Course index ↗</a></header>
-<h1>Specify a useful result</h1>
-<p>A robot takes a new sensor sample 50 times a second. Can it act on each sample before the next arrives? Write the contract first. Each decision must be correct and arrive within <b>20 ms of sampling</b>. Count every discarded sample separately.</p>
-<h2>01 &nbsp; Budget one frame</h2>
-<p>Divide 1,000 ms by 50 to get the interval. With serial execution, capture takes 4 ms, compute takes 13 ms and actuation takes 2 ms. That leaves just 1 ms for delays. DMA moves data between memory and hardware. Here we model extra time spent waiting for that transfer.</p>
-<section>
-<label for="delay">Extra DMA delay every tenth sample · <strong id="value"></strong></label>
-<input id="delay" type="range" min="0" max="40" value="3">
-<button onclick="setDelay(0)">Ideal</button> <button onclick="setDelay(3)">3 ms lab</button> <button onclick="setDelay(25)">25 ms stress</button>
-<p>FIFO timeline · milliseconds since sample 10</p>
-<svg viewBox="0 0 640 116" id="chart" role="img" aria-label="FIFO processing for samples 10 through 12"></svg>
-<small>Blue capture · Orange DMA wait · Green compute · Pink actuation. Dashed lines mark 20 ms intervals.</small>
-<table><thead><tr><th>100 samples</th><th>Max age</th><th>Late</th><th>Dropped</th></tr></thead><tbody id="results"></tbody></table>
-</section>
-<h2>02 &nbsp; Explain the queue</h2>
-<p>The sensor produces a timestamped sample every 20 ms independently of the worker. One worker handles all stages without interruption. FIFO takes the oldest waiting sample. Latest takes the newest available when the worker becomes free and discards older waiting samples. Both finish the queue after sample 100. A completion exactly at the deadline counts as on time.</p>
-<p><b>Age = queue wait + 19 ms + extra DMA delay.</b> At 3 ms, sample 10 finishes at 22 ms. Sample 11 arrived at 20 ms, waits 2 ms and finishes at 41 ms. Its age is 21 ms. Sample 12 finishes at 60 ms, exactly on time.</p>
-<details><summary>Why are there 19 late decisions and zero drops?</summary><p>Ten delayed samples miss their deadlines. Nine have a successor in this run that also misses. The worker catches up before two samples are waiting together, so both policies select the same sample.</p></details>
-<h2>03 &nbsp; Make a design decision</h2>
-<p>Set the delay to 25 ms. Compare maximum age and dropped samples. Which policy would you choose for steering from a live camera? What if every sample is an increment from a wheel encoder?</p>
-<details><summary>Check your reasoning</summary><p>Latest reduces maximum age from 179 to 44 ms but loses nine samples. A camera controller might tolerate those losses. Dropping encoder increments corrupts accumulated distance unless another stage preserves their sum. Neither policy meets every deadline. Average service time is 19 + 25/10 = 21.5 ms for FIFO, so its backlog grows over sustained operation.</p></details>
-<p>For the original 3 ms case, reducing compute to 11 ms would bring the delayed path to 20 ms. On a 250 MHz RISC-V system that gives compute 2,750,000 cycles. Measure elapsed cycles including stalls and account for DMA waits only once. A maximum from 100 samples cannot prove a worst-case bound.</p>
-<h2>04 &nbsp; Reproduce in Terminal</h2>
-<pre>cd ~/"Embedded Edge AI SoC Learning Hub"
-python3 lab.py
-python3 lab.py 12</pre>
-<p>Find the smallest integer delay that causes a drop in this 100-sample run. Record all three metrics, then mark lesson 01 verified in the <a href="course.html">course index</a>.</p>
+<nav><strong>Embedded Edge AI SoC Learning Hub</strong><a href="course.html">Course index ↗</a></nav>
+<main><small>MODULE 01　 /　 SEMICONDUCTOR PHYSICS</small>
+<h1>How does a gate control current?</h1>
+<p>A thin insulator separates a transistor’s gate from the silicon below. Almost no steady current crosses it. Yet changing the gate voltage can open a conducting path between two other terminals. How?</p>
+<article><small>LAB 01　 /　 CROSS SECTION OF AN nMOS</small>
+<svg viewBox="0 0 400 225" role="img" aria-label="An insulated gate above p-type silicon controls an electron channel between two heavily doped n-type contacts.">
+<g font-size="15" font-weight="600" text-anchor="middle" fill="#143833">
+<rect x="14" y="90" width="372" height="128" rx="8" fill="#c6dfd6"/>
+<rect id="zone" x="102" y="90" width="196" height="48" fill="#f3d9ac"/>
+<path d="M66 90V52M334 90V52M200 45V16" stroke="white" stroke-width="3"/>
+<rect x="102" y="40" width="196" height="28" fill="#c4f58a"/><text x="200" y="60">Gate</text>
+<rect x="102" y="68" width="196" height="22" fill="#fff"/><text x="200" y="84">Oxide</text>
+<path d="M24 90h78v57H24zM298 90h78v57h-78z" fill="#81c6fa"/>
+<text x="63" y="123">n+</text><text x="337" y="123">n+</text>
+<g fill="white"><text x="63" y="42">Source</text><text x="337" y="42">Drain</text></g>
+<path id="channel" d="M102 97H298" stroke="#1469aa" stroke-width="10"/>
+<text id="state" x="200" y="131">Inversion</text><text x="200" y="191">p-type body</text></g></svg>
+<label for="gate" class="row">Gate to source <output id="volts"></output></label><input id="gate" type="range" min="0" max="1" step=".05" value=".8">
+<div class="row"><button id="drain">Set drain to 0 V</button><output id="amps"></output></div><p id="explain" aria-live="polite"></p>
+</article>
+<p><b>Try this first.</b> At 0.8 V on the gate, set the drain to 0 V. The blue channel stays, yet the current vanishes. Keep that observation in mind through the next four sections.</p>
+<aside><a href="#charge">01 Charge</a>　 <a href="#bands">02 Silicon</a>　 <a href="#doping">03 Doping</a>　 <a href="#motion">04 Transport</a>　 <a href="#mos">05 MOS</a>　 <a href="#energy">06 Energy</a>　 <a href="#check">Quiz</a></aside>
+<section id="charge"><small>01 / ELECTROSTATICS</small><h2>Voltage changes the energy of a charge</h2>
+<p>An electron carries −q, where q ≈ 1.602 × 10<sup>−19</sup> C. Voltage is potential energy per unit positive charge. A particle of charge Q moving through a potential change ΔV changes its potential energy by <b>ΔU = QΔV</b>.</p>
+<p>For an electron moving to a point 1 V higher, ΔU is −1 electronvolt. This sign explains why electrons are attracted toward a positive gate.</p>
+<p>Along one dimension the field is E = −dV/dx. A uniform drop of 0.5 V across 5 nm gives a field magnitude of 10⁸ V/m. A small voltage can produce a large field over a short distance.</p>
+<details><summary>How can charge move if the oxide blocks it?</summary><p>The driver brings charge to the gate through a wire. The resulting field redistributes charge in the silicon. Electrons can enter the channel from the source and drain without crossing the oxide. For parallel plates, C ≈ εA/t, so a thinner dielectric increases coupling at fixed area and permittivity. In a MOS device the semiconductor charge distribution also affects total capacitance.</p></details></section>
+<section id="bands"><small>02 / SILICON</small><h2>Why a missing electron can carry current</h2>
+<p>Each silicon atom has four valence electrons. In a crystal it shares them with four neighbors. The many interacting atomic states form bands of allowed energies. A completely filled band cannot carry a net drift current because contributions from opposite velocities cancel.</p>
+<svg viewBox="0 0 360 142" role="img" aria-label="A thermal excitation lifts an electron from the valence band into the conduction band and leaves a hole behind.">
+<rect width="360" height="39" rx="6" fill="#b9ddf9"/><rect y="102" width="360" height="39" rx="6" fill="#d0e7bb"/>
+<g fill="#123932" font-size="14"><text x="12" y="25">Conduction band</text><text x="12" y="76">Gap ≈ 1.12 eV at 300 K</text><text x="12" y="127">Valence band</text></g>
+<circle cx="238" cy="20" r="8" fill="#1469aa"/><circle cx="238" cy="121" r="8" fill="white" stroke="#1469aa" stroke-width="2"/><path d="M238 107V36m-6 7 6-7 6 7" fill="none" stroke="#1469aa" stroke-width="2"/><text x="255" y="25">electron</text><text x="255" y="127">hole</text></svg>
+<p>Energy increases upward. This is an energy diagram, not a map of where electrons sit. Thermal excitation can leave a vacant state in the valence band and a mobile electron in the conduction band. As neighboring electrons fill the vacancy, it moves the other way. We model that vacancy as a positive carrier, a <b>hole</b>.</p></section>
+<section id="doping"><small>03 / CARRIER POPULATIONS</small><h2>Choose which carrier dominates</h2>
+<p>In pure silicon at equilibrium, electron density n and hole density p both equal nᵢ. Phosphorus donors provide extra mobile electrons and leave fixed positive ions. Boron acceptors create holes and leave fixed negative ions. Away from boundaries, the bulk stays nearly neutral.</p>
+<p>The Fermi level E<sub>F</sub> sets the equilibrium occupancy of available states. In the nondegenerate limit, n = nᵢ exp[(E<sub>F</sub> − Eᵢ)/kT]. Raising E<sub>F</sub> relative to the intrinsic level Eᵢ increases n. The hole density changes oppositely, so <b>np = nᵢ²</b>.</p>
+<article><small>LAB 02　 /　 SILICON AT 300 K</small><p>Assume complete ionization, one dopant type and nᵢ = 10¹⁰ cm⁻³.</p>
+<button id="donor">Donors · n-type</button><button id="acceptor">Acceptors · p-type</button>
+<label class="row" for="density">Dopants per cm³ <output id="dop"></output></label><input id="density" type="range" min="13" max="17" step="1" value="16">
+<div class="row"><output id="pop"></output><output id="fermi"></output></div></article>
+<p><b>Predict before moving the slider.</b> Increase donors from 10¹⁵ to 10¹⁶ cm⁻³. Since donors greatly outnumber intrinsic carriers, n ≈ N<sub>D</sub>. Dividing 10²⁰ by 10¹⁶ gives p ≈ 10⁴ cm⁻³. The minority population falls tenfold. Under strong injection, the equilibrium product need no longer hold.</p></section>
+<section id="motion"><small>04 / TRANSPORT</small><h2>Two reasons carriers move</h2>
+<p><b>Drift.</b> An electric field pushes holes along the field and electrons against it. Because the electron charge is negative, both contribute conventional current along the field. At low fields, drift speed is μ|E|, where mobility μ measures how readily a carrier moves.</p>
+<p><b>Diffusion.</b> Random motion produces net particle flow from high concentration to low concentration. If n increases toward the right, electrons diffuse left and their conventional current points right.</p>
+<details><summary>Combine both effects in one equation</summary><p>In one dimension, electron current density is Jₙ = qnμₙE + qDₙ dn/dx. For holes, Jₚ = qpμₚE − qDₚ dp/dx. D is the diffusion coefficient. With densities in cm⁻³, mobility in cm²/(V·s), E in V/cm and D in cm²/s, the result is A/cm².</p></details>
+<p><b>At a PN junction</b>, electrons diffuse from n to p and holes diffuse from p to n. Fixed ions remain exposed near the junction, creating a depletion region. Its field points from positive donors toward negative acceptors. At thermal equilibrium, drift balances diffusion for each carrier. Zero net current can coexist with a nonzero internal field.</p></section>
+<section id="mos"><small>05 / FIELD EFFECT</small><h2>Build a conducting path with a gate</h2>
+<p>Start with a p-type body and two heavily doped n-type regions. In a simple ideal MOS capacitor, a negative gate voltage relative to flat band attracts holes to the surface. This is <b>accumulation</b>. Increasing the voltage above flat band repels holes, exposing fixed acceptors. This is <b>depletion</b>.</p>
+<p>Raise the gate voltage further and electrons become the dominant surface carriers. In strong <b>inversion</b>, the surface connects the source and drain. The gate controls the available mobile charge. A drain bias drives net current along that path.</p>
+<details><summary>Reproduce the 7 µA reading from Lab 01</summary><p>Use a teaching model with source and body grounded, flat-band voltage 0 V, threshold 0.4 V and β = μₙC′ₒₓW/L = 200 µA/V². C′ₒₓ is oxide capacitance per area. Set u = V<sub>GS</sub> − V<sub>TH</sub>.</p><p>For u &gt; 0, the local inversion charge magnitude per area is approximately C′ₒₓ(u − V(x)). Integrating the drift current along the channel gives I<sub>D</sub> = β(uv − v²/2), with v = min(V<sub>DS</sub>, u) for nonnegative drain bias. Clamping v at u models saturation.</p><p>At 0.8 V gate and 0.1 V drain, I<sub>D</sub> = 200 × (0.4 × 0.1 − 0.1²/2) = 7 µA. The model sets current to zero for u ≤ 0. Real devices conduct below threshold and have leakage. The cross section is schematic.</p></details>
+<p><a href="#gate">Return to the gate control ↑</a> and compare 0.5 V with 0.8 V at the same drain bias. Explain why equal voltage increments need not give equal current increments.</p></section>
+<section id="energy"><small>06 / CMOS SWITCHING</small><h2>What does a bit transition cost?</h2>
+<p>A CMOS inverter uses a pMOS to charge its output when the input is low and an nMOS to discharge it when the input is high. The next gates and the wire form a load capacitance C.</p>
+<p>During a full rise, the supply provides charge Q = CV at fixed voltage V, so it delivers CV². The capacitor voltage rises from zero to V, averaging V/2 over the transferred charge. It stores ½CV². The other half dissipates in the charging path. Discharging dissipates the stored half.</p>
+<article><small>LAB 03　 /　 ONE FULL 0 → 1 → 0 CYCLE</small>
+<label class="row" for="cap">Load <output id="load"></output></label><input id="cap" type="range" min="1" max="20" value="10">
+<label class="row" for="supply">Supply <output id="vdd"></output></label><input id="supply" type="range" min=".5" max="1.2" step=".05" value="1">
+<div class="row"><output id="chargeOut"></output><output id="cost"></output></div>
+<p id="compare"></p></article>
+<p>At 10 fF and 0.8 V, a cycle costs 6.4 fJ. At 100 million full cycles per second that is 0.64 µW for this node. A MAC switches many nodes. Estimating energy per MAC also requires activity, clock, memory and control costs. This calculation excludes leakage and short-circuit current. Lowering voltage may also slow the gate.</p></section>
+<section id="check"><small>SELF-CHECK</small><h2>Can you explain the switch?</h2><div id="quiz"></div><strong id="score" aria-live="polite"></strong>
+<p>Final challenge: sketch an nMOS and draw separate arrows for the gate field and electron motion at positive drain bias.</p>
+<details><summary>Compare your sketch</summary>With the channel on and a small positive drain bias, the gate field points down through the oxide toward the silicon. Electrons move laterally from source toward drain. Conventional drain current points toward the source. An arrow through the oxide for the main drain current would be a mistake.</details></section>
+<footer><b>Read only where you need more detail</b>
+<p>For bands and carriers, see Pierret, <i>Semiconductor Device Fundamentals</i>, chapter 2, especially §§2.2–2.3. For the gate model, use Weste &amp; Harris, <i>CMOS VLSI Design</i>, 4th ed., §§2.1–2.2. For switching energy, see Rabaey, Chandrakasan &amp; Nikolić, <i>Digital Integrated Circuits</i>, 2nd ed., §5.5.</p>
+<p>NPTEL · <a href="https://nptel.ac.in/courses/108108122">Semiconductor devices</a> for transport and junctions · <a href="https://nptel.ac.in/courses/108106158">Digital IC Design</a> for transistor lectures 1–3.</p><div class="row"><a href="course.html">Course index</a><a href="timing.html">System lab · Robot deadlines →</a></div></footer></main>
 <script>
-const slider=document.querySelector('#delay')
-function setDelay(d){slider.value=d;render()}
-function render(){
-const d=Number(slider.value)
-document.querySelector('#value').textContent=d+' ms'
-let bars='',rows=''
-for(const latest of [false,true]){
-let end=0,late=0,count=0,max=0
-for(let n=1;n<=100;n++){
-let t=Math.max(end,20*(n-1))
-if(latest)n=Math.min(100,1+Math.floor(t/20))
-let extra=n%10===0?d:0
-end=t+19+extra
-let age=end-20*(n-1)
-count++;late+=Number(age>20);max=Math.max(max,age)
-if(!latest&&n>=10&&n<=12){
-let x=40+6*(t-180),y=6+28*(n-10)
-bars+='<text fill="white" x="0" y="'+(y+16)+'">'+n+'</text>'
-for(let [len,color] of [[4,'#80cfff'],[extra,'#ffb567'],[13,'#c9f49c'],[2,'#ff9bb8']]){
-bars+='<rect x="'+x+'" y="'+y+'" width="'+6*len+'" height="20" fill="'+color+'"/>'
-x+=6*len
+const el=id=>document.getElementById(id),put=(id,v)=>el(id).textContent=v
+let drain=.1,type=1
+function update(){
+const g=+el('gate').value,u=g-.4,v=Math.min(drain,Math.max(0,u))
+put('volts',g.toFixed(2)+' V');put('amps','Iᴅ = '+(200*(u*v-v*v/2)).toFixed(2)+' µA')
+put('state',g===0?'Flat band':u<=0?'Depletion':'Inversion')
+el('channel').style.opacity=u>0?1:0;el('zone').style.opacity=g?1:0
+put('drain',drain?'Set drain to 0 V':'Set drain to 0.1 V')
+put('explain','Drain bias '+drain+' V. '+(u<=0?'No strong channel in this ideal model.':drain?'Electrons move from source to drain.':'A channel exists, but there is no lateral bias.'))
+const k=+el('density').value
+const sci=a=>'10' + String(a).split('').map(x=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[x]).join('')
+put('dop',sci(k));put('pop','n ≈ '+sci(type>0?k:20-k)+' · p ≈ '+sci(type>0?20-k:k)+' cm⁻³')
+put('fermi','Eꜰ − Eᵢ ≈ '+(type*.02585*Math.log(10)*(k-10)).toFixed(3)+' eV')
+el('donor').setAttribute('aria-pressed',type>0);el('acceptor').setAttribute('aria-pressed',type<0)
+const c=+el('cap').value,s=+el('supply').value
+put('load',c+' fF');put('vdd',s.toFixed(2)+' V');put('chargeOut',(c*s).toFixed(2)+' fC transferred on rise');put('cost',+(c*s*s).toFixed(4)+' fJ per cycle')
+put('compare',+(100*Math.abs(1-s*s)).toFixed(2)+'% '+(s>1?'more':'less')+' energy than at 1 V with the same load.')
 }
-}
-}
-rows+='<tr><td>'+(latest?'Latest':'FIFO')+'</td><td>'+max+' ms</td><td>'+late+'</td><td>'+(100-count)+'</td></tr>'
-}
-for(let i=0;i<5;i++)bars+='<g transform="translate('+(40+120*i)+' 0)"><path d="M0 0V88" stroke="white" stroke-dasharray="3 4"/><text fill="white" y="108">'+20*i+'</text></g>'
-document.querySelector('#chart').innerHTML=bars
-document.querySelector('#results').innerHTML=rows
-}
-slider.oninput=render;render()
+el('drain').onclick=()=>{drain=drain?0:.1;update()}
+el('donor').onclick=()=>{type=1;update()};el('acceptor').onclick=()=>{type=-1;update()}
+document.querySelectorAll('input').forEach(x=>x.oninput=update);update()
+const questions=[
+['An electron moves to higher potential. Its potential energy…','Rises','Falls',1,'Its negative charge reverses the sign of ΔV in ΔU = QΔV.'],
+['Does n-type bulk silicon carry a large net negative charge?','No','Yes',0,'Fixed positive donors balance the mobile electrons in the neutral bulk.'],
+['Can a PN junction have an electric field at equilibrium?','No','Yes',1,'Drift and diffusion balance.'],
+['Gate above threshold, drain tied to source. What vanishes?','Net drain current','The channel',0,'There is no lateral voltage drop.'],
+['Halve the load and halve the voltage. Energy per cycle becomes…','One quarter','One eighth',1,'C scales linearly and voltage enters twice.']]
+const correct=new Set()
+function score(){put('score',correct.size+' / 5 correct'+(correct.size===5?' · Ready for the sketch.':''))}
+questions.forEach(([q,a,b,key,why],i)=>{
+const box=document.createElement('fieldset');box.innerHTML='<legend>'+q+'</legend><button>'+a+'</button><button>'+b+'</button><p aria-live="polite"></p>'
+const buttons=box.querySelectorAll('button')
+buttons.forEach((btn,j)=>btn.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',x===btn));const ok=j===key;ok?correct.add(i):correct.delete(i);box.lastChild.textContent=(ok?'Correct. ':'Try again. ')+why;score()})
+el('quiz').append(box)})
+score()
 </script></html>
